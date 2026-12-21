@@ -284,7 +284,6 @@ export type WOZSuggestionOptions = BaseOctaOptions & {
 
 export type WOZAssignOptions = BaseOctaOptions & {
   virtualAgentId?: string
-  limitAnswerNoContent: number
   customContexts?: Array<{
     id: string
     label: string
@@ -486,7 +485,6 @@ export const defaultWOZAssignOptions: WOZAssignOptions = {
   name: '',
   subject: '',
   virtualAgentId: undefined,
-  limitAnswerNoContent: 3,
   disableContextConfirmation: false,
 }
 
