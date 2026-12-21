@@ -22,7 +22,6 @@ import {
 import { useState, useRef, useEffect } from 'react'
 import { MdAdd } from 'react-icons/md'
 import { WozAssignSelect } from './WozAssignSelect'
-import WozQtdAttemptsSelect from './WozQtdAttemptsSelect'
 import cuid from 'cuid'
 import { ItemDraggableList } from 'components/shared/Graph/Nodes/ItemNode/ItemDraggable/ItemDraggableList'
 import DisableContextConfirmationBox from './DisableContextConfirmationBox'
@@ -162,12 +161,6 @@ export const WOZAssignSettingBody = ({
     } as Partial<Step>)
   }
 
-  const handleChangeAttempts = (e: number) => {
-    onStepChange({
-      options: { ...stepRef.current?.options, limitAnswerNoContent: e },
-    } as Partial<Step>)
-  }
-
   const updateStepAndOptions = (customItems: CustomContext[]) => {
     const defaultItems = getDefaultItems()
     const filteredCustomItems = customItems.filter(
@@ -243,11 +236,6 @@ export const WOZAssignSettingBody = ({
           onSelect={handleWozAssignSelect}
         />
       </Stack>
-
-      <WozQtdAttemptsSelect
-        selectedValue={options.limitAnswerNoContent}
-        onChange={handleChangeAttempts}
-      />
 
       <OctaDivider width="100%" />
 
