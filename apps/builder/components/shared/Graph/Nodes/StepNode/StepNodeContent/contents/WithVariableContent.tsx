@@ -1,5 +1,5 @@
 import { chakra, Flex, Text } from '@chakra-ui/react'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo } from 'react'
 import { useTypebotVariables } from 'contexts/TypebotContext'
 import { OctaProperty, Variable } from 'models'
 import { useWorkspace } from 'contexts/WorkspaceContext'
@@ -13,32 +13,38 @@ export const WithVariableContent = ({ variableId, property }: Props) => {
   const variables = useTypebotVariables()
   const { createChatField } = useWorkspace()
 
-  const [variableName, setVariableName] = useState<string>('')
+  const hasValidVariableId = !!variableId && variableId.trim() !== ''
+
+  const variable = useMemo(
+    () =>
+      hasValidVariableId
+        ? variables?.find(
+            (v) =>
+              v.variableId === variableId ||
+              v.id === variableId ||
+              v.token === variableId
+          )
+        : undefined,
+    [variables, variableId, hasValidVariableId]
+  )
+
+  // The variable exists only as a token on the step: it has to be created.
+  const isMissingVariable =
+    hasValidVariableId &&
+    !!variables &&
+    !variable &&
+    !!property?.token &&
+    property.token.trim() !== ''
+
+  // Derived while rendering: as state set from an effect, the content
+  // rendered twice each time it mounted.
+  const variableName =
+    variable?.token ?? (isMissingVariable ? property?.token ?? '' : '')
 
   useEffect(() => {
-    const hasValidVariableId = variableId && variableId.trim() !== ''
-
-    if (!hasValidVariableId) {
-      setVariableName('')
-      return
-    }
-
-    if (variables) {
-      const variable = variables.find(
-        (v) => v.variableId === variableId || v.id === variableId || v.token === variableId
-      )
-
-      if (!variable && property?.token && property.token.trim() !== '') {
-        createChatField(property, variableId)
-        setVariableName(property.token)
-      } else if (variable) {
-        setVariableName(variable.token)
-      } else {
-        setVariableName('')
-      }
-    } else {
-      setVariableName('')
-    }
+    if (isMissingVariable && property && variableId)
+      createChatField(property, variableId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variables, variableId, property])
 
   if (!variableName || variableName.trim() === '') {

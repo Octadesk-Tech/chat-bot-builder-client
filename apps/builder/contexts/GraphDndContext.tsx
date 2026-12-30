@@ -5,9 +5,12 @@ import {
   Dispatch,
   ReactNode,
   SetStateAction,
+  useCallback,
   useContext,
+  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { Coordinates } from './GraphContext'
 
@@ -16,18 +19,69 @@ type BlockInfo = {
   ref: React.MutableRefObject<HTMLDivElement | null>
 }
 
-const graphDndContext = createContext<{
-  draggedStepType?: DraggableStepType
+// Which block the pointer is over. Kept outside React state on purpose: it
+// changes every time the pointer crosses a block edge, and as context state it
+// re-rendered every mounted block each time. Components subscribe only to
+// "is it my block?" through useMouseOverThisBlock.
+const createMouseOverBlockStore = () => {
+  let current: BlockInfo | undefined
+  const listeners = new Set<() => void>()
+
+  return {
+    get: () => current,
+    set: (update: SetStateAction<BlockInfo | undefined>) => {
+      const next = typeof update === 'function' ? update(current) : update
+      if (next === current) return
+      current = next
+      listeners.forEach((listener) => listener())
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}
+
+type MouseOverBlockStore = ReturnType<typeof createMouseOverBlockStore>
+
+type GraphDndActions = {
   setDraggedStepType: Dispatch<SetStateAction<DraggableStepType | undefined>>
-  draggedStep?: DraggableStep
   setDraggedStep: Dispatch<SetStateAction<DraggableStep | undefined>>
-  draggedItem?: ButtonItem
   setDraggedItem: Dispatch<SetStateAction<ButtonItem | undefined>>
-  mouseOverBlock?: BlockInfo
+  mouseOverBlockStore: MouseOverBlockStore
+  /** Reads the hovered block without subscribing (for event handlers). */
+  getMouseOverBlock: () => BlockInfo | undefined
   setMouseOverBlock: Dispatch<SetStateAction<BlockInfo | undefined>>
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  //@ts-ignore
-}>({})
+}
+
+type GraphDndState = {
+  draggedStepType?: DraggableStepType
+  draggedStep?: DraggableStep
+  draggedItem?: ButtonItem
+}
+
+// Defaults that work without a provider: the analytics board renders the
+// graph read-only, outside GraphDndContext.
+const fallbackMouseOverBlockStore = createMouseOverBlockStore()
+const fallbackActions: GraphDndActions = {
+  setDraggedStepType: () => undefined,
+  setDraggedStep: () => undefined,
+  setDraggedItem: () => undefined,
+  mouseOverBlockStore: fallbackMouseOverBlockStore,
+  getMouseOverBlock: fallbackMouseOverBlockStore.get,
+  setMouseOverBlock: () => undefined,
+}
+
+// The setters and the hover store never change, so components that only act
+// (a block reporting that the pointer entered it) do not re-render when a drag
+// starts or ends.
+const graphDndActionsContext = createContext<GraphDndActions>(fallbackActions)
+
+const graphDndContext = createContext<GraphDndState & GraphDndActions>(
+  fallbackActions
+)
 
 export type NodePosition = { absolute: Coordinates; relative: Coordinates }
 
@@ -37,23 +91,53 @@ export const GraphDndContext = ({ children }: { children: ReactNode }) => {
     DraggableStepType | undefined
   >()
   const [draggedItem, setDraggedItem] = useState<ButtonItem | undefined>()
-  const [mouseOverBlock, setMouseOverBlock] = useState<BlockInfo>()
+  const [mouseOverBlockStore] = useState(createMouseOverBlockStore)
+
+  const actions = useMemo(
+    () => ({
+      setDraggedStep,
+      setDraggedStepType,
+      setDraggedItem,
+      mouseOverBlockStore,
+      getMouseOverBlock: mouseOverBlockStore.get,
+      setMouseOverBlock: mouseOverBlockStore.set,
+    }),
+    [mouseOverBlockStore]
+  )
+
+  const value = useMemo(
+    () => ({ ...actions, draggedStep, draggedStepType, draggedItem }),
+    [actions, draggedStep, draggedStepType, draggedItem]
+  )
 
   return (
-    <graphDndContext.Provider
-      value={{
-        draggedStep,
-        setDraggedStep,
-        draggedStepType,
-        setDraggedStepType,
-        draggedItem,
-        setDraggedItem,
-        mouseOverBlock,
-        setMouseOverBlock,
-      }}
-    >
-      {children}
-    </graphDndContext.Provider>
+    <graphDndActionsContext.Provider value={actions}>
+      <graphDndContext.Provider value={value}>
+        {children}
+      </graphDndContext.Provider>
+    </graphDndActionsContext.Provider>
+  )
+}
+
+/**
+ * The hovered block when it is the given one, otherwise undefined. The
+ * component re-renders only when the pointer enters or leaves that block.
+ */
+export const useMouseOverThisBlock = (blockId?: string) => {
+  const { mouseOverBlockStore } = useContext(graphDndActionsContext)
+
+  const getSnapshot = useCallback(() => {
+    const hovered = mouseOverBlockStore.get()
+
+    return blockId !== undefined && hovered?.id === blockId
+      ? hovered
+      : undefined
+  }, [mouseOverBlockStore, blockId])
+
+  return useSyncExternalStore(
+    mouseOverBlockStore.subscribe,
+    getSnapshot,
+    getSnapshot
   )
 }
 
@@ -131,3 +215,6 @@ export const computeNearestPlaceholderIndex = (
 }
 
 export const useStepDnd = () => useContext(graphDndContext)
+
+/** Only the setters and getters: never causes a re-render. */
+export const useStepDndActions = () => useContext(graphDndActionsContext)

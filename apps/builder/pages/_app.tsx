@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { Profiler, useEffect, useState } from 'react'
 import { AppProps } from 'next/app'
 import { Box, ChakraProvider, Flex, Spinner } from '@chakra-ui/react'
 import { customTheme } from 'libs/theme'
@@ -20,6 +20,20 @@ import { appWithTranslation } from 'next-i18next'
 
 if (process.env.NEXT_PUBLIC_E2E_TEST === 'enabled') enableMocks()
 
+// Board lab (see lab/index.ts). The flag is inlined at build time, so the
+// require below is dropped from every build that does not set it. Client
+// only: on the server the module is async (ESM externals) and has no use.
+const isBoardLab = process.env.NEXT_PUBLIC_BOARD_LAB === 'enabled'
+
+const boardLab =
+  process.env.NEXT_PUBLIC_BOARD_LAB === 'enabled' &&
+  typeof window !== 'undefined'
+    ? // eslint-disable-next-line @typescript-eslint/no-var-requires
+      (require('../lab') as typeof import('../lab'))
+    : undefined
+
+boardLab?.setupBoardLab()
+
 const App = ({ Component, pageProps: { session, ...pageProps } }: AppProps) => {
   useRouterProgressBar()
 
@@ -27,12 +41,18 @@ const App = ({ Component, pageProps: { session, ...pageProps } }: AppProps) => {
 
   const [env] = useState(process.env.NODE_ENV_OCTADESK || 'qa')
 
-  const [isLoaded, setIsLoaded] = useState(env === 'production')
+  const [isLoaded, setIsLoaded] = useState(env === 'production' && !isBoardLab)
 
   useEffect(() => {
     pathname.endsWith('/edit')
       ? (document.body.style.overflow = 'hidden')
       : (document.body.style.overflow = 'auto')
+
+    if (isBoardLab) {
+      setIsLoaded(true)
+
+      return
+    }
 
     setupEnvironment()
 
@@ -43,6 +63,14 @@ const App = ({ Component, pageProps: { session, ...pageProps } }: AppProps) => {
 
   const typebotId = query.typebotId?.toString()
 
+  const page = boardLab ? (
+    <Profiler id="board-lab" onRender={boardLab.onBoardLabRender}>
+      <Component {...pageProps} />
+    </Profiler>
+  ) : (
+    <Component {...pageProps} />
+  )
+
   return (
     <ChakraProvider theme={customTheme}>
       <KBarProvider actions={actions}>
@@ -50,14 +78,10 @@ const App = ({ Component, pageProps: { session, ...pageProps } }: AppProps) => {
           <UserContext>
             {typebotId ? (
               <TypebotContext typebotId={typebotId}>
-                <WorkspaceContext>
-                  <Component {...pageProps} />
-                </WorkspaceContext>
+                <WorkspaceContext>{page}</WorkspaceContext>
               </TypebotContext>
             ) : (
-              <WorkspaceContext>
-                <Component {...pageProps} />
-              </WorkspaceContext>
+              <WorkspaceContext>{page}</WorkspaceContext>
             )}
           </UserContext>
         ) : (

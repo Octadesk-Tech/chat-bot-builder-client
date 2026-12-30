@@ -1,10 +1,9 @@
-import { Edge, IdMap } from 'models'
+import { Edge } from 'models'
 import { AnchorsPositionProps } from 'components/shared/Graph/Edges/Edge'
 import {
   stubLength,
   blockWidth,
   blockAnchorsOffset,
-  Endpoint,
   Coordinates,
 } from 'contexts/GraphContext'
 import { roundCorners } from 'svg-round-corners'
@@ -129,7 +128,6 @@ type GetAnchorsPositionParams = {
   targetBlockCoordinates: Coordinates
   sourceTop: number
   targetTop?: number
-  graphScale: number
 }
 export const getAnchorsPosition = ({
   sourceBlockCoordinates,
@@ -237,14 +235,12 @@ export const computeConnectingEdgePath = ({
   targetBlockCoordinates,
   sourceTop,
   targetTop,
-  graphScale,
 }: GetAnchorsPositionParams) => {
   const anchorsPosition = getAnchorsPosition({
     sourceBlockCoordinates,
     targetBlockCoordinates,
     sourceTop,
     targetTop,
-    graphScale,
   })
   return computeEdgePath(anchorsPosition)
 }
@@ -278,29 +274,6 @@ export const computeEdgePathToMouse = ({
     `M${sourcePosition.x},${sourcePosition.y} ${segments}`,
     roundSize
   ).path
-}
-
-export const getEndpointTopOffset = ({
-  endpoints,
-  graphOffsetY,
-  endpointId,
-  graphScale,
-}: {
-  endpoints: IdMap<Endpoint>
-  graphOffsetY: number
-  endpointId?: string
-  graphScale: number
-}): number | undefined => {
-  if (!endpointId) return
-  const endpointRef = endpoints[endpointId]?.ref
-  if (!endpointRef?.current) return
-  const endpointHeight = 28 * graphScale
-  return (
-    (endpointRef.current.getBoundingClientRect().y +
-      endpointHeight / 2 -
-      graphOffsetY) /
-    graphScale
-  )
 }
 
 export const getSourceEndpointId = (edge?: Edge) =>

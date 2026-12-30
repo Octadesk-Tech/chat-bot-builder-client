@@ -9,6 +9,7 @@
   "scripts": {
     "dev:prepare": "turbo run build --scope=bot-engine --no-deps --include-dependencies && turbo run build --scope=typebot-js --no-deps",
     "dev": "yarn dev:prepare && turbo run dx --parallel",
+    "dev:lab": "yarn workspace builder dev:lab",
     "dev:mocking": "NEXT_PUBLIC_E2E_TEST=enabled turbo run dx --parallel",
     "dev:windows": "set ENVIRONMENT=local&&next dev -p 3000",
     "build": "turbo run build",

@@ -1,10 +1,10 @@
 import { Flex } from '@chakra-ui/react'
 import { StepTitle } from '../style'
 import { Block } from 'models'
-import { useGraphPosition } from 'contexts/GraphContext'
+import { useSetGraphPosition } from 'contexts/GraphContext'
 
 const GroupsWithoutConnectionItem = ({ item }: { item: Block }) => {
-  const { setGraphPosition } = useGraphPosition()
+  const setGraphPosition = useSetGraphPosition()
 
   const focusOnField = () => {
     if (!item.graphCoordinates) return
