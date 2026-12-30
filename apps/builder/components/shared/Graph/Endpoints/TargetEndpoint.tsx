@@ -16,7 +16,7 @@ export const TargetEndpoint = ({
   useEffect(() => {
     if (!ref.current) return
     addTargetEndpoint({ id: stepId, ref })
-    return () => removeTargetEndpoint(stepId)
+    return () => removeTargetEndpoint(stepId, ref)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ref])
 

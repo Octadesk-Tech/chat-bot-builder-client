@@ -1,18 +1,26 @@
 import {
-  Box,
   Editable,
   EditableInput,
   EditablePreview,
   Flex,
   SlideFade,
   Stack,
-  Tooltip,
   useOutsideClick,
 } from '@chakra-ui/react'
-import React, { memo, useEffect, useRef, useState } from 'react'
-import { Block, StepType } from 'models'
-import { useBlockCoordinates, useGraph } from 'contexts/GraphContext'
-import { useStepDnd } from 'contexts/GraphDndContext'
+import React, {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import { Block } from 'models'
+import {
+  useBlockCoordinates,
+  useGraph,
+  useGraphInteraction,
+} from 'contexts/GraphContext'
+import { useStepDndActions } from 'contexts/GraphDndContext'
 import { StepNodesList } from '../StepNode/StepNodesList'
 import { isDefined, isNotDefined } from 'utils'
 import {
@@ -28,27 +36,39 @@ import { DraggableCore, DraggableData, DraggableEvent } from 'react-draggable'
 import { BlockFocusToolbar } from './BlockFocusToolbar'
 import { WarningTwoIcon } from '@chakra-ui/icons'
 import OctaTooltip from 'components/octaComponents/OctaTooltip/OctaTooltip'
-import { StepIcon } from 'components/editor/StepsSideBar/StepIcon'
-import { StepTypeLabel } from 'components/editor/StepsSideBar/StepTypeLabel'
 
 type Props = {
   block: Block
   blockIndex: number
-  simplified?: boolean
 }
 
-export const BlockNode = memo(({ block, blockIndex, simplified }: Props) => {
+export const BlockNode = memo(({ block, blockIndex }: Props) => {
   const {
-    connectingIds,
     setConnectingIds,
-    previewingEdge,
     updateBlockCoordinates,
     isReadOnly,
-    focusedBlockId,
     setFocusedBlockId,
     getGraphPosition,
     setDraggingBlockId,
+    endpointsStore,
   } = useGraph()
+
+  // Each of these answers for this block only, so the block re-renders when
+  // its own answer changes and not on every interaction with the board.
+  const isConnecting = useGraphInteraction(
+    ({ connectingIds }) =>
+      connectingIds?.target?.blockId === block.id &&
+      isNotDefined(connectingIds.target?.stepId)
+  )
+  const isPreviewing = useGraphInteraction(
+    ({ previewingEdge }) =>
+      previewingEdge?.from.blockId === block.id ||
+      (previewingEdge?.to.blockId === block.id &&
+        isNotDefined(previewingEdge.to.stepId))
+  )
+  const isOnTop = useGraphInteraction(
+    ({ focusedBlockId }) => focusedBlockId === block.id
+  )
 
   const blockCoordinates = useBlockCoordinates(block.id)
 
@@ -56,7 +76,7 @@ export const BlockNode = memo(({ block, blockIndex, simplified }: Props) => {
   const availableFor = useTypebotAvailableFor()
   const hasTypebot = useHasTypebot()
 
-  const { setMouseOverBlock, mouseOverBlock } = useStepDnd()
+  const { setMouseOverBlock, getMouseOverBlock } = useStepDndActions()
 
   useEffect(() => {
     return () => {
@@ -67,8 +87,6 @@ export const BlockNode = memo(({ block, blockIndex, simplified }: Props) => {
 
   const [isMouseDown, setIsMouseDown] = useState(false)
 
-  const [isConnecting, setIsConnecting] = useState(false)
-
   const [isFocused, setIsFocused] = useState(false)
 
   const availableOnlyForEvent =
@@ -76,15 +94,16 @@ export const BlockNode = memo(({ block, blockIndex, simplified }: Props) => {
 
   const showWarning = !availableOnlyForEvent
 
-  const isPreviewing =
-    previewingEdge?.from.blockId === block.id ||
-    (previewingEdge?.to.blockId === block.id &&
-      isNotDefined(previewingEdge.to.stepId))
-
   const isStartBlock =
     isDefined(block.steps[0]) && block.steps[0].type === 'start'
 
   const blockRef = useRef<HTMLDivElement | null>(null)
+
+  // The content of the block changed: its connectors may have moved inside
+  // it (a step added above them, items reordered), so edges must follow.
+  useLayoutEffect(() => {
+    endpointsStore.measureBlock(blockRef.current)
+  }, [endpointsStore, block])
 
   const [debouncedBlockPosition] = useDebounce(blockCoordinates, 500)
 
@@ -101,13 +120,6 @@ export const BlockNode = memo(({ block, blockIndex, simplified }: Props) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedBlockPosition])
 
-  useEffect(() => {
-    setIsConnecting(
-      connectingIds?.target?.blockId === block.id &&
-        isNotDefined(connectingIds.target?.stepId)
-    )
-  }, [block.id, connectingIds])
-
   const handleTitleSubmit = (title: string) =>
     updateBlock(blockIndex, { title })
 
@@ -118,11 +130,14 @@ export const BlockNode = memo(({ block, blockIndex, simplified }: Props) => {
   const handleMouseEnter = () => {
     if (isReadOnly) return
 
-    if (mouseOverBlock?.id !== block.id && !isStartBlock)
+    if (getMouseOverBlock()?.id !== block.id && !isStartBlock)
       setMouseOverBlock({ id: block.id, ref: blockRef })
 
-    if (connectingIds)
-      setConnectingIds({ ...connectingIds, target: { blockId: block.id } })
+    setConnectingIds((connectingIds) =>
+      connectingIds
+        ? { ...connectingIds, target: { blockId: block.id } }
+        : connectingIds
+    )
   }
 
   const handleMouseLeave = () => {
@@ -130,7 +145,9 @@ export const BlockNode = memo(({ block, blockIndex, simplified }: Props) => {
 
     setMouseOverBlock(undefined)
 
-    if (connectingIds) setConnectingIds({ ...connectingIds, target: undefined })
+    setConnectingIds((connectingIds) =>
+      connectingIds ? { ...connectingIds, target: undefined } : connectingIds
+    )
   }
 
   const onDrag = (_: DraggableEvent, draggableData: DraggableData) => {
@@ -201,9 +218,7 @@ export const BlockNode = memo(({ block, blockIndex, simplified }: Props) => {
               rounded="xl"
               bgColor="#ffffff"
               borderWidth="2px"
-              maxWidth={simplified ? '200px' : '313px'}
-              minWidth={simplified ? '313px' : undefined}
-              minHeight={simplified ? '200px' : undefined}
+              maxWidth="313px"
               borderColor={stackBorderColor(isOpened)}
               transition="border 300ms, box-shadow 200ms"
               pos="absolute"
@@ -219,7 +234,7 @@ export const BlockNode = memo(({ block, blockIndex, simplified }: Props) => {
               cursor={isMouseDown ? 'grabbing' : 'pointer'}
               shadow="md"
               _hover={{ shadow: 'lg' }}
-              zIndex={focusedBlockId === block.id ? 10 : 1}
+              zIndex={isOnTop ? 10 : 1}
               className={
                 isAutomatedTasksBot &&
                 !hasWarning &&
@@ -228,30 +243,7 @@ export const BlockNode = memo(({ block, blockIndex, simplified }: Props) => {
                   : ''
               }
             >
-              {simplified ? (
-                <Tooltip
-                  label={block.title || 'Sem título'}
-                  hasArrow
-                  placement="top"
-                  isDisabled={!simplified}
-                >
-                  <div
-                    title={block.title}
-                    style={{
-                      fontWeight: 600,
-                      fontSize: '16px',
-                      overflow: 'hidden',
-                      whiteSpace: 'nowrap',
-                      textOverflow: 'ellipsis',
-                      padding: '0 4px',
-                      color: '#1B2A4A',
-                    }}
-                  >
-                    {block.title || 'Sem título'}
-                  </div>
-                </Tooltip>
-              ) : (
-                <Flex justifyContent="space-between" alignItems="center" gap="2">
+              <Flex justifyContent="space-between" alignItems="center" gap="2">
                 <Editable
                   defaultValue={block.title}
                   onSubmit={handleTitleSubmit}
@@ -282,48 +274,16 @@ export const BlockNode = memo(({ block, blockIndex, simplified }: Props) => {
                   />
                 )}
               </Flex>
-            )
-            }
 
-              {hasTypebot &&
-                (simplified ? (
-                  <Stack spacing="2">
-                    {block.steps.map((step) => (
-                      <Tooltip
-                        key={step.id}
-                        label={
-                          <Box>
-                            <StepTypeLabel type={step.type as StepType} />
-                          </Box>
-                        }
-                        hasArrow
-                        placement="bottom"
-                      >
-                        <div
-                          style={{
-                            backgroundColor: '#E2E8F0',
-                            borderRadius: '6px',
-                            width: '100%',
-                            height: '120px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <StepIcon type={step.type} fontSize="52px" />
-                        </div>
-                      </Tooltip>
-                    ))}
-                  </Stack>
-                ) : (
-                  <StepNodesList
-                    blockId={block.id}
-                    steps={block.steps}
-                    blockIndex={blockIndex}
-                    blockRef={ref}
-                    isStartBlock={isStartBlock}
-                  />
-                ))}
+              {hasTypebot && (
+                <StepNodesList
+                  blockId={block.id}
+                  steps={block.steps}
+                  blockIndex={blockIndex}
+                  blockRef={ref}
+                  isStartBlock={isStartBlock}
+                />
+              )}
 
               {isFocused && !isStartBlock && (
                 <SlideFade

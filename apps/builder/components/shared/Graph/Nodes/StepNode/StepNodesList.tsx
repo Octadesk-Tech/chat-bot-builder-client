@@ -15,6 +15,7 @@ import {
 import { Coordinates, useGraph } from 'contexts/GraphContext'
 import {
   computeNearestPlaceholderIndex,
+  useMouseOverThisBlock,
   useStepDnd,
 } from 'contexts/GraphDndContext'
 import { useHasTypebot, useTypebotActions } from 'contexts/TypebotContext'
@@ -32,8 +33,47 @@ import {
   WOZStepType,
 } from 'models'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { colors } from 'libs/theme'
 import { StepNode } from './StepNode/StepNode'
 import { StepNodeOverlay } from './StepNodeOverlay'
+
+/**
+ * The gap between two steps where a dragged step can be dropped. There is one
+ * per step of every block and it is invisible unless a step is being dragged,
+ * so it is a plain element with inline styles (no style resolution on mount)
+ * and its label only exists while it shows.
+ */
+const SortPlaceholder = ({
+  elementRef,
+  isVisible,
+  isExpanded,
+}: {
+  elementRef: (element: HTMLDivElement | null) => void
+  isVisible: boolean
+  isExpanded: boolean
+}) => (
+  <div
+    ref={elementRef}
+    style={{
+      display: 'flex',
+      alignItems: 'center',
+      height: isVisible ? (isExpanded ? '50px' : '30px') : '2px',
+      backgroundColor: colors.gray[300],
+      visibility: isVisible ? 'visible' : 'hidden',
+      borderRadius: '0.5rem',
+      transition: isVisible ? 'height 200ms' : 'none',
+    }}
+  >
+    {isVisible && (
+      <Center w={'100%'} h={'100%'}>
+        <HStack color={'gray'} fontWeight={'semibold'}>
+          <PlusIcon />
+          <Text>Adicionar aqui</Text>
+        </HStack>
+      </Center>
+    )}
+  </div>
+)
 
 type Props = {
   blockId: string
@@ -53,9 +93,9 @@ export const StepNodesList = ({
     draggedStep,
     setDraggedStep,
     draggedStepType,
-    mouseOverBlock,
     setDraggedStepType,
   } = useStepDnd()
+  const mouseOverThisBlock = useMouseOverThisBlock(blockId)
   const { createStep, detachStepFromBlock } = useTypebotActions()
   const hasTypebot = useHasTypebot()
   const { isReadOnly, getGraphPosition } = useGraph()
@@ -72,13 +112,13 @@ export const StepNodesList = ({
     y: 0,
   })
   const isDraggingOnCurrentBlock =
-    (draggedStep || draggedStepType) && mouseOverBlock?.id === blockId
+    (draggedStep || draggedStepType) && mouseOverThisBlock !== undefined
   const showSortPlaceholders = !isStartBlock && (draggedStep || draggedStepType)
 
   useEffect(() => {
-    if (mouseOverBlock?.id !== blockId) setExpandedPlaceholderIndex(undefined)
+    if (!mouseOverThisBlock) setExpandedPlaceholderIndex(undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mouseOverBlock?.id])
+  }, [mouseOverThisBlock])
 
   const handleMouseMoveGlobal = (event: MouseEvent) => {
     if (!draggedStep || draggedStep.blockId !== blockId) return
@@ -137,11 +177,13 @@ export const StepNodesList = ({
       IntegrationStepType.EXTERNAL_EVENT,
     ].includes(type as string as never)
 
-  const [blockEndedIndex, setHasBlockEndedIndex] = useState<number>(-1)
-  useEffect(() => {
-    const endedIndex = steps.findIndex((s) => isRoutingStep(s.type))
-    setHasBlockEndedIndex(endedIndex)
-  }, [steps])
+  // Derived while rendering: as state set from an effect, every list rendered
+  // twice each time it mounted.
+  const blockEndedIndex = useMemo(
+    () => steps.findIndex((s) => isRoutingStep(s.type)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [steps]
+  )
 
   const handleStepMouseDown = useCallback(
     (stepIndex: number) =>
@@ -180,7 +222,7 @@ export const StepNodesList = ({
   useEventListener(window, 'mousemove', handleMouseMoveGlobal)
   useEventListener(() => blockRef.current, 'mousemove', handleMouseMoveOnBlock)
   useEventListener(
-    () => mouseOverBlock?.ref.current ?? null,
+    () => mouseOverThisBlock?.ref.current ?? null,
     'mouseup',
     handleMouseUpOnBlock,
     {
@@ -193,28 +235,11 @@ export const StepNodesList = ({
       transition="none"
       pointerEvents={isReadOnly ? 'none' : 'auto'}
     >
-      <Flex
-        ref={handlePushElementRef(0)}
-        h={
-          showSortPlaceholders
-            ? expandedPlaceholderIndex === 0
-              ? '50px'
-              : '30px'
-            : '2px'
-        }
-        bgColor={'gray.300'}
-        visibility={showSortPlaceholders ? 'visible' : 'hidden'}
-        rounded="lg"
-        transition={showSortPlaceholders ? 'height 200ms' : 'none'}
-        alignItems={'center'}
-      >
-        <Center w={'100%'} h={'100%'}>
-          <HStack color={'gray'} fontWeight={'semibold'}>
-            <PlusIcon />
-            <Text>Adicionar aqui</Text>
-          </HStack>
-        </Center>
-      </Flex>
+      <SortPlaceholder
+        elementRef={handlePushElementRef(0)}
+        isVisible={!!showSortPlaceholders}
+        isExpanded={expandedPlaceholderIndex === 0}
+      />
       {hasTypebot &&
         steps.map((step, idx) => (
           <Fragment key={step.id}>
@@ -229,28 +254,11 @@ export const StepNodesList = ({
               />
             </ErrorBoundary>
             {!isRoutingStep(step.type) && (
-              <Flex
-                ref={handlePushElementRef(idx + 1)}
-                h={
-                  showSortPlaceholders
-                    ? expandedPlaceholderIndex === idx + 1
-                      ? '50px'
-                      : '30px'
-                    : '2px'
-                }
-                bgColor={'gray.300'}
-                visibility={showSortPlaceholders ? 'visible' : 'hidden'}
-                rounded="lg"
-                transition={showSortPlaceholders ? 'height 200ms' : 'none'}
-                alignItems={'center'}
-              >
-                <Center w={'100%'} h={'100%'}>
-                  <HStack color={'gray'} fontWeight={'semibold'}>
-                    <PlusIcon />
-                    <Text>Adicionar aqui</Text>
-                  </HStack>
-                </Center>
-              </Flex>
+              <SortPlaceholder
+                elementRef={handlePushElementRef(idx + 1)}
+                isVisible={!!showSortPlaceholders}
+                isExpanded={expandedPlaceholderIndex === idx + 1}
+              />
             )}
           </Fragment>
         ))}

@@ -1,8 +1,6 @@
 import {
   Flex,
   HStack,
-  Popover,
-  PopoverTrigger,
   Spacer,
   Stack,
   Text,
@@ -18,7 +16,7 @@ import {
   BlockErrorFallback,
   ErrorBoundary,
 } from 'components/shared/ErrorBoundary'
-import { useGraph } from 'contexts/GraphContext'
+import { useGraph, useGraphInteraction } from 'contexts/GraphContext'
 import { NodePosition, useDragDistance } from 'contexts/GraphDndContext'
 import {
   useGetEmptyFields,
@@ -54,7 +52,14 @@ import {
   WhatsAppOptionsListStep,
 } from 'models'
 import { useRouter } from 'next/router'
-import React, { createContext, memo, useEffect, useRef, useState } from 'react'
+import React, {
+  createContext,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useIframeOverlayEvent } from 'hooks/useIframeOverlayEvent'
 import { hasDefaultConnector } from 'services/typebots'
 import { setMultipleRefs } from 'services/utils'
@@ -96,36 +101,35 @@ const StepNodeBase = ({
   unreachableNode?: boolean
 }) => {
   const { query } = useRouter()
-  const {
-    connectingIds,
-    openedStepId,
-    setOpenedStepId,
-    setFocusedBlockId,
-    previewingEdge,
-  } = useGraph()
+  const { setOpenedStepId, setFocusedBlockId } = useGraph()
+  // Each of these answers for this step only, so the step re-renders when its
+  // own answer changes and not on every interaction with the board.
+  const isConnecting = useGraphInteraction(
+    ({ connectingIds }) =>
+      connectingIds?.target?.blockId === step.blockId &&
+      connectingIds?.target?.stepId === step.id
+  )
+  const isEdgeTarget = useGraphInteraction(
+    ({ previewingEdge }) => previewingEdge?.to.stepId === step.id
+  )
   const { updateStep } = useTypebotActions()
   const { setEmptyFields } = useTypebotExtras()
   const getEmptyFields = useGetEmptyFields()
   const availableFor = useTypebotAvailableFor()
   const edges = useTypebotEdges()
   const { refreshConnections, cleanup } = useRefreshGraphConnections()
-  const [isConnecting, setIsConnecting] = useState(false)
-
   const availableOnlyForEvent =
     availableFor?.length == 1 && availableFor.includes('event')
 
   const showWarning = !availableOnlyForEvent
 
-  const [isPopoverOpened, setIsPopoverOpened] = useState(
-    openedStepId === step.id
-  )
   const [isEditing, setIsEditing] = useState<boolean>(
     (isTextBubbleStep(step) || isOctaBubbleStep(step)) &&
       step.content.plainText === ''
   )
   const stepRef = useRef<HTMLDivElement | null>(null)
 
-  const isPreviewing = isConnecting || previewingEdge?.to.stepId === step.id
+  const isPreviewing = isConnecting || isEdgeTarget
 
   const isStartStep = step.type === 'start'
 
@@ -152,14 +156,15 @@ const StepNodeBase = ({
     setIsModalOpen(open)
   }
 
-  const [validationMessages, setValidationMessages] =
-    useState<Array<ValidationMessage>>()
-
-  const edgesLength = edges?.length ?? 0
+  // Derived while rendering: as state set from an effect, every step rendered
+  // twice each time it mounted.
+  const validationMessages: Array<ValidationMessage> = useMemo(
+    () => getValidationMessages(step, edges),
+    [step, edges]
+  )
 
   useEffect(() => {
-    const currentMessages = getValidationMessages(step, edges)
-    setValidationMessages(currentMessages)
+    const currentMessages = validationMessages
     const emptyFields = getEmptyFields()
     if (currentMessages.length > 0) {
       if (!emptyFields.find((field) => field?.step.id === step?.id)) {
@@ -175,7 +180,7 @@ const StepNodeBase = ({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, edgesLength, edges])
+  }, [validationMessages])
 
   const { onClose: onModalClose } = useDisclosure({
     defaultIsOpen: true,
@@ -185,13 +190,6 @@ const StepNodeBase = ({
     if (query.stepId?.toString() === step.id) setOpenedStepId(step.id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query])
-
-  useEffect(() => {
-    setIsConnecting(
-      connectingIds?.target?.blockId === step.blockId &&
-        connectingIds?.target?.stepId === step.id
-    )
-  }, [connectingIds, step.blockId, step.id])
 
   useIframeOverlayEvent(isModalOpen, 'modal', `step-settings-${step.id}`)
 
@@ -209,7 +207,6 @@ const StepNodeBase = ({
     onModalClose()
     setIsModalOpen(false)
     setIsEditing(false)
-    setIsPopoverOpened(false)
   }
 
   const handleKeyUp = (content: TextBubbleContent) => {
@@ -219,7 +216,6 @@ const StepNodeBase = ({
   const handleCloseEditor = () => {
     setIsEditing(false)
     handleSetIsModalOpen(false)
-    setIsPopoverOpened(false)
   }
 
   const handleClick = (e: React.MouseEvent) => {
@@ -246,11 +242,6 @@ const StepNodeBase = ({
       (s) => s.type === VALIDATION_MESSAGE_TYPE.WARNING
     )
   }
-
-  useEffect(() => {
-    setIsPopoverOpened(openedStepId === step.id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openedStepId])
 
   const checkisConnectable = (step: Step): boolean => {
     return (
@@ -279,19 +270,13 @@ const StepNodeBase = ({
       menuPosition="absolute"
     />
   ) : (
-    <StepNodeContext.Provider value={{ setIsPopoverOpened, setIsModalOpen: handleSetIsModalOpen, registerBeforeClose }}>
+    <StepNodeContext.Provider value={{ setIsModalOpen: handleSetIsModalOpen, registerBeforeClose }}>
       <ContextMenu<HTMLDivElement>
         renderMenu={() => <StepNodeContextMenu indices={indices} />}
         isDisabled={isStartStep}
       >
         {(ref, isOpened) => (
-          <Popover
-            placement="left"
-            isLazy
-            isOpen={isPopoverOpened}
-            closeOnBlur={false}
-          >
-            <PopoverTrigger>
+          <>
               <Flex
                 pos="relative"
                 ref={setMultipleRefs([ref, stepRef])}
@@ -450,7 +435,6 @@ const StepNodeBase = ({
                     )}
                 </Stack>
               </Flex>
-            </PopoverTrigger>
             {modalMounted && (
               <SettingsModal
                 id="settings-modal"
@@ -468,7 +452,7 @@ const StepNodeBase = ({
                 </ErrorBoundary>
               </SettingsModal>
             )}
-          </Popover>
+          </>
         )}
       </ContextMenu>
     </StepNodeContext.Provider>

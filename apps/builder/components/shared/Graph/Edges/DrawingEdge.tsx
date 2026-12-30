@@ -3,27 +3,22 @@ import assert from 'assert'
 import {
   useGraph,
   useBlockCoordinates,
-  useGraphPosition,
+  useEndpointOffset,
+  useGraphInteraction,
   ConnectingIds,
 } from 'contexts/GraphContext'
-import { useTypebot } from 'contexts/TypebotContext/TypebotContext'
+import { useTypebotActions } from 'contexts/TypebotContext/TypebotContext'
 import { colors } from 'libs/theme'
 import React, { useMemo, useState } from 'react'
 import {
   computeConnectingEdgePath,
   computeEdgePathToMouse,
-  getEndpointTopOffset,
 } from 'services/graph'
 
 export const DrawingEdge = () => {
-  const {
-    setConnectingIds,
-    connectingIds,
-    sourceEndpoints,
-    targetEndpoints,
-  } = useGraph()
-  const { graphPosition } = useGraphPosition()
-  const { createEdge } = useTypebot()
+  const { setConnectingIds, getGraphPosition } = useGraph()
+  const connectingIds = useGraphInteraction((state) => state.connectingIds)
+  const { createEdge } = useTypebotActions()
   const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 })
 
   const sourceBlockCoordinates = useBlockCoordinates(
@@ -33,27 +28,24 @@ export const DrawingEdge = () => {
     connectingIds?.target?.blockId
   )
 
-  const sourceTop = useMemo(() => {
-    if (!connectingIds) return 0
-    return getEndpointTopOffset({
-      endpoints: sourceEndpoints,
-      graphOffsetY: graphPosition.y,
-      endpointId: connectingIds.source.itemId ?? connectingIds.source.stepId,
-      graphScale: graphPosition.scale,
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connectingIds, sourceEndpoints])
+  const sourceOffset = useEndpointOffset(
+    'source',
+    connectingIds?.source.itemId ?? connectingIds?.source.stepId
+  )
+  const targetOffset = useEndpointOffset(
+    'target',
+    connectingIds?.target?.stepId
+  )
 
-  const targetTop = useMemo(() => {
-    if (!connectingIds) return 0
-    return getEndpointTopOffset({
-      endpoints: targetEndpoints,
-      graphOffsetY: graphPosition.y,
-      endpointId: connectingIds.target?.stepId,
-      graphScale: graphPosition.scale,
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connectingIds, targetEndpoints])
+  const sourceTop =
+    sourceBlockCoordinates && sourceOffset !== undefined
+      ? sourceBlockCoordinates.y + sourceOffset
+      : undefined
+
+  const targetTop =
+    targetBlockCoordinates && targetOffset !== undefined
+      ? targetBlockCoordinates.y + targetOffset
+      : undefined
 
   const path = useMemo(() => {
     if (!sourceTop || !sourceBlockCoordinates) return ``
@@ -64,7 +56,6 @@ export const DrawingEdge = () => {
           targetBlockCoordinates,
           sourceTop,
           targetTop,
-          graphScale: graphPosition.scale,
         })
       : computeEdgePathToMouse({
           sourceBlockCoordinates,
@@ -77,10 +68,12 @@ export const DrawingEdge = () => {
     targetBlockCoordinates,
     targetTop,
     mousePosition,
-    graphPosition.scale,
   ])
 
   const handleMouseMove = (e: MouseEvent) => {
+    // Where the board is at this instant, not where it last settled: the
+    // board may be moving under the pointer (auto-pan near the window border).
+    const graphPosition = getGraphPosition()
     const coordinates = {
       x: (e.clientX - graphPosition.x) / graphPosition.scale,
       y: (e.clientY - graphPosition.y) / graphPosition.scale,

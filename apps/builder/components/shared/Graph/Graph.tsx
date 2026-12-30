@@ -9,8 +9,8 @@ import {
 import { RedoIcon, UndoIcon } from 'assets/icons'
 import React, {
   useRef,
-  useMemo,
   useEffect,
+  useLayoutEffect,
   useState,
   memo,
   useCallback,
@@ -18,15 +18,15 @@ import React, {
 import {
   blockWidth,
   Coordinates,
-  graphPositionDefaultValue,
   useGraph,
-  useGraphPosition,
+  useGraphInteraction,
+  ViewportStore,
 } from 'contexts/GraphContext'
 import { useStepDnd } from 'contexts/GraphDndContext'
 import { useTypebot } from 'contexts/TypebotContext/TypebotContext'
 import { DraggableStepType, PublicTypebot, Typebot } from 'models'
 import { AnswersCount } from 'services/analytics'
-import { useDebounce, useThrottledCallback } from 'use-debounce'
+import { useThrottledCallback } from 'use-debounce'
 import { DraggableCore, DraggableData, DraggableEvent } from 'react-draggable'
 import GraphContent from './GraphContent'
 import cuid from 'cuid'
@@ -61,6 +61,8 @@ export const Graph = memo(
 
     const graphContainerRef = useRef<HTMLDivElement | null>(null)
 
+    const graphContentRef = useRef<HTMLDivElement | null>(null)
+
     const editorContainerRef = useRef<HTMLDivElement | null>(null)
 
     const {
@@ -75,45 +77,32 @@ export const Graph = memo(
       updateBlockCoordinates,
       getBlockCoordinates,
       setPreviewingEdge,
-      connectingIds,
+      getConnectingIds,
       goToBegining,
-      draggingBlockId,
+      viewportStore,
     } = useGraph()
-    const {
-      setGraphPosition: setGlobalGraphPosition,
-      graphPosition: globalGraphPosition,
-    } = useGraphPosition()
-
-    const [graphPosition, setGraphPosition] = useState(
-      graphPositionDefaultValue
+    const draggingBlockId = useGraphInteraction(
+      (state) => state.draggingBlockId
     )
+    // The position of the board is not React state: every wheel and drag
+    // event moves it, and a render of the board per event is what made panning
+    // heavy. It lives in the viewport store and is written straight to the
+    // board element here.
+    const setGraphPosition = viewportStore.setLive
 
     const [isMovingBoard, setIsMovingBoard] = useState(false)
 
-    const [debouncedGraphPosition] = useDebounce(graphPosition, 200)
-    const isMovingBoardRef = useRef(isMovingBoard)
-
-    useEffect(() => {
-      isMovingBoardRef.current = isMovingBoard
-    }, [isMovingBoard])
-
-    useEffect(() => {
-      if (isMovingBoard) {
-      } else {
-        const timeout = setTimeout(() => {
-          if (!isMovingBoardRef.current) {
-          }
-        }, showEdgesTimeOut)
-
-        return () => clearTimeout(timeout)
+    useLayoutEffect(() => {
+      const applyTransform = () => {
+        if (!graphContentRef.current) return
+        const { x, y, scale } = viewportStore.getLive()
+        graphContentRef.current.style.transform = `translate(${Number(
+          x.toFixed(2)
+        )}px, ${Number(y.toFixed(2))}px) scale(${Number(scale.toFixed(2))})`
       }
-    }, [isMovingBoard])
-
-    const transform = useMemo(() => {
-      return `translate(${Number(graphPosition.x.toFixed(2))}px, ${Number(
-        graphPosition.y.toFixed(2)
-      )}px) scale(${Number(graphPosition.scale.toFixed(2))})`
-    }, [graphPosition])
+      applyTransform()
+      return viewportStore.subscribeLive(applyTransform)
+    }, [viewportStore])
 
     const [autoMoveDirection, setAutoMoveDirection] = useState<
       'top' | 'right' | 'bottom' | 'left' | undefined
@@ -129,18 +118,8 @@ export const Graph = memo(
       window.addEventListener('message', handleEventListeners)
 
       return () => window.removeEventListener('message', handleEventListeners)
-    }, [typebot, graphPosition])
-
-    useEffect(() => {
-      if (
-        globalGraphPosition.scale === graphPosition.scale &&
-        globalGraphPosition.x === graphPosition.x &&
-        globalGraphPosition.y === graphPosition.y
-      )
-        return
-
-      setGraphPosition({ ...globalGraphPosition })
-    }, [globalGraphPosition])
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [typebot])
 
     useEffect(() => {
       if (!typebot) return
@@ -172,6 +151,8 @@ export const Graph = memo(
 
       if (!blockCoordinates) return
 
+      const graphPosition = viewportStore.getLive()
+
       const mouseWorld = {
         x: (lastMousePosRef.current.x - graphPosition.x) / graphPosition.scale,
         y: (lastMousePosRef.current.y - graphPosition.y) / graphPosition.scale,
@@ -183,7 +164,7 @@ export const Graph = memo(
       }
       prevDraggingIdRef.current = draggingBlockId
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [draggingBlockId, typebot?.blocks, graphPosition])
+    }, [draggingBlockId, typebot?.blocks])
 
     useEffect(() => {
       editorContainerRef.current = document.getElementById(
@@ -193,17 +174,17 @@ export const Graph = memo(
     }, [])
 
     useEffect(() => {
-      if (!graphContainerRef.current) return
+      viewportStore.setContainerOffsetGetter(() => {
+        if (!graphContainerRef.current) return { x: 0, y: 0 }
 
-      const { top, left } = graphContainerRef.current.getBoundingClientRect()
+        const { top, left } = graphContainerRef.current.getBoundingClientRect()
 
-      setGlobalGraphPosition({
-        x: left + debouncedGraphPosition.x,
-        y: top + debouncedGraphPosition.y,
-        scale: debouncedGraphPosition.scale,
+        return { x: left, y: top }
       })
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [debouncedGraphPosition])
+      // The container exists now: whoever depends on its size (which blocks
+      // are on screen) can compute for the first time.
+      viewportStore.settle(true)
+    }, [viewportStore])
 
     const handleEventListeners = (e: any): void => {
       const event = e.data || e.data.name || ''
@@ -218,6 +199,8 @@ export const Graph = memo(
           const { x: mouseX, y } = mousePosition ?? { x: 800, y: 500 }
 
           const mouseY = y - headerHeight
+
+          const graphPosition = viewportStore.getLive()
 
           let scale = graphPosition.scale + delta
 
@@ -241,7 +224,7 @@ export const Graph = memo(
             scale,
           })
         },
-        [graphPosition]
+        [viewportStore, setGraphPosition]
       ),
       50
     )
@@ -282,7 +265,7 @@ export const Graph = memo(
           return nextPosition
         })
       },
-      [draggingBlockId, updateBlockCoordinates, zoom]
+      [draggingBlockId, updateBlockCoordinates, zoom, setGraphPosition]
     )
 
     const handleMouseUp = useCallback(
@@ -296,7 +279,7 @@ export const Graph = memo(
 
         const coordinates = projectMouse(
           { x: e.clientX, y: e.clientY },
-          graphPosition
+          viewportStore.getLive()
         )
 
         const id = cuid()
@@ -319,7 +302,7 @@ export const Graph = memo(
         draggedItem,
         draggedStep,
         draggedStepType,
-        graphPosition,
+        viewportStore,
         updateBlockCoordinates,
         createBlock,
       ]
@@ -364,6 +347,8 @@ export const Graph = memo(
       lastMousePosRef.current = { x: e.clientX, y: e.clientY }
 
       if (draggingBlockId && dragOffsetRef.current) {
+        const graphPosition = viewportStore.getLive()
+
         const mouseWorld = {
           x: (e.clientX - graphPosition.x) / graphPosition.scale,
           y: (e.clientY - graphPosition.y) / graphPosition.scale,
@@ -375,7 +360,7 @@ export const Graph = memo(
         })
       }
 
-      if (!connectingIds)
+      if (!getConnectingIds())
         return autoMoveDirection ? setAutoMoveDirection(undefined) : undefined
 
       if (e.clientX <= 50) return setAutoMoveDirection('left')
@@ -462,12 +447,14 @@ export const Graph = memo(
 
           <Flex
             id="graph-content"
+            ref={graphContentRef}
             flex="1"
             w="full"
             h="full"
             position="absolute"
+            // No `transform` here: it is written by the viewport store
+            // subscription above, and React must not overwrite it.
             style={{
-              transform,
               transition: draggingBlockId || isMovingBoard ? '0s' : '0.1s',
             }}
             willChange="transform"
@@ -503,13 +490,7 @@ const projectMouse = (
 
 const useAutoMoveBoard = (
   autoMoveDirection: 'top' | 'right' | 'bottom' | 'left' | undefined,
-  setGraphPosition: React.Dispatch<
-    React.SetStateAction<{
-      x: number
-      y: number
-      scale: number
-    }>
-  >
+  setGraphPosition: ViewportStore['setLive']
 ) =>
   useEffect(() => {
     if (!autoMoveDirection) return

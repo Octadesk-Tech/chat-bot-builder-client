@@ -1,15 +1,10 @@
 import { VStack, Tag, Text, Tooltip } from '@chakra-ui/react'
-import {
-  useBlockCoordinates,
-  useGraph,
-  useGraphPosition,
-} from 'contexts/GraphContext'
+import { useBlockCoordinates, useEndpointOffset } from 'contexts/GraphContext'
 import { useTypebot } from 'contexts/TypebotContext'
 import { useWorkspace } from 'contexts/WorkspaceContext'
 import React, { useMemo } from 'react'
 import { AnswersCount } from 'services/analytics'
 import {
-  getEndpointTopOffset,
   computeSourceCoordinates,
   computeDropOffPath,
 } from 'services/graph'
@@ -28,8 +23,6 @@ export const DropOffEdge = ({
   onUnlockProPlanClick,
 }: Props) => {
   const { workspace } = useWorkspace()
-  const { sourceEndpoints } = useGraph()
-  const { graphPosition } = useGraphPosition()
   const { publishedTypebot } = useTypebot()
   const blockCoordinates = useBlockCoordinates(blockId)
 
@@ -62,17 +55,14 @@ export const DropOffEdge = ({
   }, [answersCounts, blockId, totalAnswers, publishedTypebot])
 
   const block = publishedTypebot?.blocks.find(byId(blockId))
-  const sourceTop = useMemo(
-    () =>
-      getEndpointTopOffset({
-        endpoints: sourceEndpoints,
-        graphOffsetY: graphPosition.y,
-        endpointId: block?.steps[block.steps.length - 1].id,
-        graphScale: graphPosition.scale,
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [block?.steps, sourceEndpoints, blockCoordinates]
+  const sourceOffset = useEndpointOffset(
+    'source',
+    block?.steps[block.steps.length - 1].id
   )
+  const sourceTop =
+    blockCoordinates && sourceOffset !== undefined
+      ? blockCoordinates.y + sourceOffset
+      : undefined
 
   const labelCoordinates = useMemo(() => {
     if (!blockCoordinates) return

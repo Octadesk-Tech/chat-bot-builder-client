@@ -96,7 +96,7 @@ const DashboardPage = () => {
           ) : (
             <TableContainer
               w="full"
-              maxW="900px"
+              maxW="1200px"
               border="1px"
               borderColor="gray.200"
               rounded="md"
