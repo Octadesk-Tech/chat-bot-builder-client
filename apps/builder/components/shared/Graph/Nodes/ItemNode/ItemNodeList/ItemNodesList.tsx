@@ -14,6 +14,7 @@ import { CodeEditor } from 'components/shared/CodeEditor'
 import { useGraph } from 'contexts/GraphContext'
 import {
   computeNearestPlaceholderIndex,
+  useMouseOverThisBlock,
   useStepDnd,
 } from 'contexts/GraphDndContext'
 import { useTypebotActions, useTypebotSelector } from 'contexts/TypebotContext'
@@ -54,12 +55,15 @@ export const ItemNodesList = ({
 }: Props) => {
   const { createItem } = useTypebotActions()
   const block = useTypebotSelector((t) => t?.blocks[blockIndex])
-  const { draggedItem, setDraggedItem, mouseOverBlock } = useStepDnd()
+  const { draggedItem, setDraggedItem } = useStepDnd()
   const placeholderRefs = useRef<HTMLDivElement[]>([])
   const { getGraphPosition } = useGraph()
   const blockId = block?.id
+  const mouseOverThisBlock = useMouseOverThisBlock(blockId)
+  const isMouseOverStepBlock =
+    useMouseOverThisBlock(step.blockId) !== undefined
   const isDraggingOnCurrentBlock =
-    (draggedItem && mouseOverBlock?.id === blockId) ?? false
+    (draggedItem && mouseOverThisBlock !== undefined) ?? false
   const showPlaceholders = draggedItem && !isReadOnly
 
   const isLastStep = block?.steps[stepIndex + 1] === undefined
@@ -85,10 +89,9 @@ export const ItemNodesList = ({
   useEventListener(window, 'mousemove', handleGlobalMouseMove)
 
   useEffect(() => {
-    if (mouseOverBlock?.id !== step.blockId)
-      setExpandedPlaceholderIndex(undefined)
+    if (!isMouseOverStepBlock) setExpandedPlaceholderIndex(undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mouseOverBlock?.id])
+  }, [isMouseOverStepBlock])
 
   const handleMouseMoveOnBlock = (event: MouseEvent) => {
     if (!isDraggingOnCurrentBlock || isReadOnly) return
@@ -96,7 +99,7 @@ export const ItemNodesList = ({
     setExpandedPlaceholderIndex(index)
   }
   useEventListener(
-    () => mouseOverBlock?.ref.current ?? null,
+    () => mouseOverThisBlock?.ref.current ?? null,
     'mousemove',
     handleMouseMoveOnBlock
   )
@@ -114,7 +117,7 @@ export const ItemNodesList = ({
     })
   }
   useEventListener(
-    () => mouseOverBlock?.ref.current ?? null,
+    () => mouseOverThisBlock?.ref.current ?? null,
     'mouseup',
     handleMouseUpOnBlock,
     {

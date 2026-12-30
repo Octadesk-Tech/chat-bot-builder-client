@@ -1,19 +1,19 @@
 import {
   Coordinates,
   useBlockCoordinates,
+  useEndpointOffset,
   useGraph,
-  useGraphPosition,
+  useGraphInteraction,
 } from 'contexts/GraphContext'
-import React, { memo, useEffect, useMemo, useRef, useState } from 'react'
+import React, { memo, useEffect, useMemo, useState } from 'react'
 import {
   getAnchorsPosition,
   computeEdgePath,
-  getEndpointTopOffset,
   getSourceEndpointId,
 } from 'services/graph'
 import { Edge as EdgeProps } from 'models'
 import { Portal, useDisclosure } from '@chakra-ui/react'
-import { useTypebot } from 'contexts/TypebotContext'
+import { useTypebotActions } from 'contexts/TypebotContext'
 import { EdgeMenu } from './EdgeMenu'
 import { colors } from 'libs/theme'
 
@@ -24,61 +24,40 @@ export type AnchorsPositionProps = {
   totalSegments: number
 }
 
+/** Used until a connector is measured for the first time. */
+const DEFAULT_ENDPOINT_OFFSET = 20
+
 export const Edge = memo(({ edge }: { edge: EdgeProps }) => {
-  const { deleteEdge } = useTypebot()
-  const {
-    previewingEdge,
-    sourceEndpoints,
-    targetEndpoints,
-    isReadOnly,
-    setPreviewingEdge,
-  } = useGraph()
-  const { graphPosition } = useGraphPosition()
+  const { deleteEdge } = useTypebotActions()
+  const { isReadOnly, setPreviewingEdge } = useGraph()
+  const isSelected = useGraphInteraction(
+    ({ previewingEdge }) => previewingEdge?.id === edge.id
+  )
   const [isMouseOver, setIsMouseOver] = useState(false)
   const { isOpen, onOpen, onClose } = useDisclosure()
   const [edgeMenuPosition, setEdgeMenuPosition] = useState({ x: 0, y: 0 })
 
-  const isPreviewing = isMouseOver || previewingEdge?.id === edge.id
+  const isPreviewing = isMouseOver || isSelected
 
   const sourceBlockCoordinates = useBlockCoordinates(edge.from.blockId)
   const targetBlockCoordinates = useBlockCoordinates(edge.to.blockId)
 
-  const sourceOffsetRef = useRef<number>(20)
-  const targetOffsetRef = useRef<number>(20)
-
-  useMemo(() => {
-    if (!sourceEndpoints || !graphPosition) return
-    const domTop = getEndpointTopOffset({
-      endpoints: sourceEndpoints,
-      graphOffsetY: graphPosition.y,
-      endpointId: getSourceEndpointId(edge),
-      graphScale: graphPosition.scale,
-    })
-    if (domTop !== undefined && sourceBlockCoordinates)
-      sourceOffsetRef.current = domTop - sourceBlockCoordinates.y
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceEndpoints, graphPosition?.y, graphPosition?.scale, edge])
-
-  useMemo(() => {
-    if (!targetEndpoints || !graphPosition || !edge?.to.stepId) return
-    const domTop = getEndpointTopOffset({
-      endpoints: targetEndpoints,
-      graphOffsetY: graphPosition.y,
-      endpointId: edge.to.stepId,
-      graphScale: graphPosition.scale,
-    })
-    if (domTop !== undefined && targetBlockCoordinates)
-      targetOffsetRef.current = domTop - targetBlockCoordinates.y
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetEndpoints, graphPosition?.y, graphPosition?.scale, edge?.to.stepId])
+  // Where the two connectors sit inside their blocks. Measured by the
+  // endpoints store when a block changes, so nothing here depends on where
+  // the board is: panning and zooming do not re-render edges.
+  const sourceOffset =
+    useEndpointOffset('source', getSourceEndpointId(edge)) ??
+    DEFAULT_ENDPOINT_OFFSET
+  const targetOffset =
+    useEndpointOffset('target', edge.to.stepId) ?? DEFAULT_ENDPOINT_OFFSET
 
   const sourceTop = sourceBlockCoordinates
-    ? sourceBlockCoordinates.y + sourceOffsetRef.current
+    ? sourceBlockCoordinates.y + sourceOffset
     : undefined
 
   const targetTop =
     edge?.to.stepId && targetBlockCoordinates
-      ? targetBlockCoordinates.y + targetOffsetRef.current
+      ? targetBlockCoordinates.y + targetOffset
       : undefined
 
   const path = useMemo(() => {
@@ -89,7 +68,6 @@ export const Edge = memo(({ edge }: { edge: EdgeProps }) => {
       targetBlockCoordinates,
       sourceTop: effectiveSourceTop,
       targetTop,
-      graphScale: graphPosition.scale,
     })
     return computeEdgePath(anchorsPosition)
   }, [
@@ -99,7 +77,6 @@ export const Edge = memo(({ edge }: { edge: EdgeProps }) => {
     targetBlockCoordinates?.y,
     sourceTop,
     targetTop,
-    graphPosition.scale,
   ])
 
   const handleMouseEnter = () => setIsMouseOver(true)

@@ -36,3 +36,7 @@ set ENVIRONMENT=local && next dev -p 3000
 - Served on K8s at port 3000 — has its own Helm chart (not base-app)
 - `patch-package` is run in postinstall — check `patches/` if upstream deps have local fixes
 - DB migrations: `yarn db:migrate`
+
+## Board performance
+
+The editor board (`apps/builder/components/shared/Graph`) was tuned in phases. The rules that keep it fluid, what each phase changed, the measured numbers, what was left out and how to measure are in `apps/builder/lab/README.md` (in Portuguese). To work on the board without a backend, run `yarn dev:lab` and open `http://localhost:8099/typebots/lab-300/edit`.

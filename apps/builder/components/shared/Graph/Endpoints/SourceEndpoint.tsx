@@ -1,7 +1,32 @@
 import { BoxProps, Flex } from '@chakra-ui/react'
-import { useCoordinatesReady, useGraph } from 'contexts/GraphContext'
+import {
+  useCoordinatesReady,
+  useGraph,
+  useGraphInteraction,
+} from 'contexts/GraphContext'
 import { Source } from 'models'
-import React, { MouseEvent, useEffect, useRef } from 'react'
+import { colors } from 'libs/theme'
+import React, { CSSProperties, MouseEvent, useEffect, useRef } from 'react'
+
+const connectorRingStyle: CSSProperties = {
+  display: 'flex',
+  justifyContent: 'center',
+  alignItems: 'center',
+  width: '20px',
+  height: '20px',
+  backgroundColor: colors.gray[100],
+  borderRadius: '9999px',
+}
+
+const connectorDotStyle: CSSProperties = {
+  display: 'flex',
+  width: '13px',
+  height: '13px',
+  borderRadius: '9999px',
+  borderWidth: '3.5px',
+  borderStyle: 'solid',
+  boxShadow: '0 1px 2px 0 rgba(0, 0, 0, 0.05)',
+}
 
 export const SourceEndpoint = ({
   source,
@@ -9,7 +34,13 @@ export const SourceEndpoint = ({
 }: BoxProps & {
   source: Source
 }) => {
-  const { setConnectingIds, addSourceEndpoint, removeSourceEndpoint, previewingEdge } = useGraph()
+  const { setConnectingIds, addSourceEndpoint, removeSourceEndpoint } =
+    useGraph()
+  const isPreviewing = useGraphInteraction(
+    ({ previewingEdge }) =>
+      previewingEdge?.from.stepId === source.stepId &&
+      previewingEdge.from.itemId === source.itemId
+  )
   const coordinatesReady = useCoordinatesReady()
   const ref = useRef<HTMLDivElement | null>(null)
 
@@ -23,7 +54,7 @@ export const SourceEndpoint = ({
     if (!ref.current || !coordinatesReady) return
     const id = source.itemId ?? source.stepId
     addSourceEndpoint({ id, ref })
-    return () => removeSourceEndpoint(id)
+    return () => removeSourceEndpoint(id, ref)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coordinatesReady])
 
@@ -40,26 +71,16 @@ export const SourceEndpoint = ({
       pointerEvents="all"
       {...props}
     >
-      <Flex
-        boxSize="20px"
-        justify="center"
-        align="center"
-        bgColor="gray.100"
-        rounded="full"
-      >
-        <Flex
-          boxSize="13px"
-          rounded="full"
-          borderWidth="3.5px"
-          shadow={`sm`}
-          borderColor={
-            previewingEdge?.from.stepId === source.stepId &&
-            previewingEdge.from.itemId === source.itemId
-              ? 'blue.300'
-              : 'blue.200'
-          }
+      {/* Plain elements: there is a connector per step and per item, and
+          these two never change shape. */}
+      <div style={connectorRingStyle}>
+        <div
+          style={{
+            ...connectorDotStyle,
+            borderColor: isPreviewing ? colors.blue[300] : colors.blue[200],
+          }}
         />
-      </Flex>
+      </div>
     </Flex>
   )
 }

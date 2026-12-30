@@ -30,3 +30,8 @@ firebaseServiceAccount.json
 *.history/
 
 apps/docs/build/
+
+# Board lab (apps/builder/lab)
+.next-lab
+lab-results
+lab-perf-reports

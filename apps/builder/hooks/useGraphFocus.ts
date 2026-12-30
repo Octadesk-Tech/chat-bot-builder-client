@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { Coordinates, useGraphPosition } from 'contexts/GraphContext'
+import { Coordinates, useSetGraphPosition } from 'contexts/GraphContext'
 import { useTypebotExtras } from 'contexts/TypebotContext'
 
 const averageSizeCard = 315
@@ -7,7 +7,7 @@ const averageSizeCard = 315
 const showEdgesTimeOut = 500
 
 export const useGraphFocus = () => {
-  const { setGraphPosition } = useGraphPosition()
+  const setGraphPosition = useSetGraphPosition()
   const { setHideEdges } = useTypebotExtras()
 
   const hideEdgesTimeoutRef = useRef<ReturnType<typeof setTimeout>>()
